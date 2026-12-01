@@ -7,6 +7,7 @@ import io.legado.app.BuildConfig
 import io.legado.app.constant.AppConst
 import io.legado.app.constant.PreferKey
 import io.legado.app.data.appDb
+import io.legado.app.help.book.ResourceThemeGeneration
 import io.legado.app.utils.GSON
 import io.legado.app.utils.canvasrecorder.CanvasRecorderFactory
 import io.legado.app.utils.defaultSharedPreferences
@@ -29,10 +30,23 @@ import java.net.InetAddress
 
 @Suppress("MemberVisibilityCanBePrivate", "ConstPropertyName")
 object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
+    val paragraphReadMode get() = appCtx.getPrefBoolean(PreferKey.paragraphReadMode, false)
+    val paragraphReadControls get() = appCtx.getPrefBoolean(PreferKey.paragraphReadControls, true)
+    val paragraphReadProgress get() = appCtx.getPrefBoolean(PreferKey.paragraphReadProgress, true)
     private const val JS_SOURCE_API_PREFS = "js_source_api_credentials"
     private const val JS_SOURCE_API_TOKEN = "token"
 
-    val isCronet = appCtx.getPrefBoolean(PreferKey.cronet)
+    val isCronet: Boolean
+        get() = appCtx.getPrefBoolean(PreferKey.cronet)
+    var showSourceCheckStatus: Boolean
+        get() = appCtx.getPrefBoolean(PreferKey.showSourceCheckStatus, false)
+        set(value) = appCtx.putPrefBoolean(PreferKey.showSourceCheckStatus, value)
+    var showSourceBookshelfCount: Boolean
+        get() = appCtx.getPrefBoolean(PreferKey.showSourceBookshelfCount, false)
+        set(value) = appCtx.putPrefBoolean(PreferKey.showSourceBookshelfCount, value)
+    var blockSourceNavigation: Boolean
+        get() = appCtx.getPrefBoolean(PreferKey.blockSourceNavigation, false)
+        set(value) = appCtx.putPrefBoolean(PreferKey.blockSourceNavigation, value)
     var useAntiAlias = appCtx.getPrefBoolean(PreferKey.antiAlias)
     var userAgent: String = getPrefUserAgent()
     var customHosts = appCtx.getPrefString(PreferKey.customHosts)
@@ -61,6 +75,9 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
     var editAutoComplete = appCtx.getPrefBoolean(PreferKey.editAutoComplete, true)
     var showBoardLine = appCtx.getPrefInt(PreferKey.showBoardLine, 1).coerceIn(1, 5)
     var adaptSpecialStyle = appCtx.getPrefBoolean(PreferKey.adaptSpecialStyle, true)
+    var readPaddingLargeControls: Boolean
+        get() = appCtx.getPrefBoolean(PreferKey.readPaddingLargeControls, false)
+        set(value) = appCtx.putPrefBoolean(PreferKey.readPaddingLargeControls, value)
 
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
         when (key) {
@@ -72,9 +89,17 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
                 showBoardLine = appCtx.getPrefInt(PreferKey.showBoardLine, 1).coerceIn(1, 5)
             PreferKey.adaptSpecialStyle -> adaptSpecialStyle = appCtx.getPrefBoolean(PreferKey.adaptSpecialStyle, true)
 
+            PreferKey.dThemeName, PreferKey.dNThemeName,
+            PreferKey.cPrimary, PreferKey.cNPrimary, PreferKey.cAccent, PreferKey.cNAccent,
+            PreferKey.cBackground, PreferKey.cNBackground, PreferKey.cBBackground, PreferKey.cNBBackground,
+            PreferKey.bgImage, PreferKey.bgImageN -> ResourceThemeGeneration.changed()
+
             PreferKey.themeMode -> {
+                // Each preference mutation invalidates resources, including A -> B -> A
+                // before queued preference callbacks observe the final value.
                 themeMode = appCtx.getPrefString(PreferKey.themeMode, "0")
                 isEInkMode = themeMode == "3"
+                ResourceThemeGeneration.changed()
             }
 
             PreferKey.clickActionTL -> clickActionTL =
@@ -213,6 +238,27 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
             appCtx.putPrefBoolean(PreferKey.showSearchReadRecord, value)
         }
 
+    /** 全文搜索范围: 0 全书 / 1 向下 / 2 向上, 记住上次选择 */
+    var contentSearchScope: Int
+        get() = appCtx.getPrefInt(PreferKey.contentSearchScope, 0)
+        set(value) {
+            appCtx.putPrefInt(PreferKey.contentSearchScope, value)
+        }
+
+    /** 全文搜索: 是否启用替换净化, 记住上次选择(默认关, 与原行为一致) */
+    var contentSearchReplace: Boolean
+        get() = appCtx.getPrefBoolean(PreferKey.contentSearchReplace, false)
+        set(value) {
+            appCtx.putPrefBoolean(PreferKey.contentSearchReplace, value)
+        }
+
+    /** 全文搜索: 是否启用正则模式, 记住上次选择(默认关, 与原行为一致) */
+    var contentSearchRegex: Boolean
+        get() = appCtx.getPrefBoolean(PreferKey.contentSearchRegex, false)
+        set(value) {
+            appCtx.putPrefBoolean(PreferKey.contentSearchRegex, value)
+        }
+
     var bookshelfReadProgressMode: Int
         get() = BookshelfReadProgressMode.resolve(
             appCtx.defaultSharedPreferences.all[PreferKey.bookshelfReadProgressMode],
@@ -281,6 +327,9 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
     val immNavigationBar: Boolean
         get() = appCtx.getPrefBoolean(PreferKey.immNavigationBar, true)
 
+    val disablePredictiveBack: Boolean
+        get() = appCtx.getPrefBoolean(PreferKey.disablePredictiveBack, false)
+
     val screenOrientation: String?
         get() = appCtx.getPrefString(PreferKey.screenOrientation)
 
@@ -347,6 +396,10 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
 
     val showDiscoveryFastScroller: Boolean
         get() = appCtx.getPrefBoolean(PreferKey.showDiscoveryFastScroller, false)
+
+    var showExploreCategories: Boolean
+        get() = appCtx.getPrefBoolean(PreferKey.showExploreCategories, false)
+        set(value) = appCtx.putPrefBoolean(PreferKey.showExploreCategories, value)
 
     val showRSS: Boolean
         get() = appCtx.getPrefBoolean(PreferKey.showRss, true)
@@ -553,10 +606,35 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
             appCtx.putPrefBoolean(PreferKey.tocCountWords, value)
         }
 
+    var readRecordSimpleLayout: Boolean
+        get() = appCtx.getPrefBoolean("readRecordSimpleLayout", true)
+        set(value) { appCtx.putPrefBoolean("readRecordSimpleLayout", value) }
+
+    var readRecordUseDays: Boolean
+        get() = appCtx.getPrefBoolean("readRecordUseDays", false)
+        set(value) { appCtx.putPrefBoolean("readRecordUseDays", value) }
+
+    var readRecordShowSeconds: Boolean
+        get() = appCtx.getPrefBoolean("readRecordShowSeconds", true)
+        set(value) { appCtx.putPrefBoolean("readRecordShowSeconds", value) }
+
+    var readRecordFixedCard: Boolean
+        get() = appCtx.getPrefBoolean("readRecordFixedCard", true)
+        set(value) { appCtx.putPrefBoolean("readRecordFixedCard", value) }
+
+    val bookMetadataSync: String
+        get() = appCtx.getPrefString(PreferKey.bookMetadataSync) ?: "never"
+
     var enableReadRecord: Boolean
         get() = appCtx.getPrefBoolean(PreferKey.enableReadRecord, true)
         set(value) {
             appCtx.putPrefBoolean(PreferKey.enableReadRecord, value)
+        }
+
+    var enableRssReadRecord: Boolean
+        get() = appCtx.getPrefBoolean(PreferKey.enableRssReadRecord, true)
+        set(value) {
+            appCtx.putPrefBoolean(PreferKey.enableRssReadRecord, value)
         }
 
     val autoChangeSource: Boolean
@@ -653,6 +731,22 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
             appCtx.putPrefBoolean(PreferKey.importReplaceSource, value)
         }
 
+    var importRememberGroup: Boolean
+        get() = appCtx.getPrefBoolean(PreferKey.importRememberGroup, false)
+        set(value) {
+            appCtx.putPrefBoolean(PreferKey.importRememberGroup, value)
+            if (!value) {
+                importLastGroup = null
+                importLastGroupAdd = false
+            }
+        }
+    var importLastGroup: String?
+        get() = appCtx.getPrefString(PreferKey.importLastGroup)
+        set(value) { appCtx.putPrefString(PreferKey.importLastGroup, value) }
+    var importLastGroupAdd: Boolean
+        get() = appCtx.getPrefBoolean(PreferKey.importLastGroupAdd, false)
+        set(value) { appCtx.putPrefBoolean(PreferKey.importLastGroupAdd, value) }
+
     val clickImgWay: String?
         get() = appCtx.getPrefString(PreferKey.clickImgWay)
 
@@ -674,6 +768,9 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
     val readAloudByMediaButton
         get() = appCtx.getPrefBoolean(PreferKey.readAloudByMediaButton, false)
 
+    val readAloudStartAtSentence
+        get() = appCtx.getPrefString(PreferKey.readAloudStart, "sentence") != "page"
+
     val readAloudFollowManualPage
         get() = appCtx.getPrefBoolean(PreferKey.readAloudFollowManualPage, false)
 
@@ -689,6 +786,20 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
 
     val webDavBookAutoRestore
         get() = appCtx.getPrefBoolean(PreferKey.webDavBookAutoRestore, false)
+
+    /**
+     * WebDAV 上保留的备份份数，默认 0 表示**不自动清理**。
+     *
+     * 之所以默认不清理：已有用户可能积累了大量备份，升级后若默认取一个小数字，
+     * 会在下一次备份时把历史备份一次性删掉。设成 0 则对存量用户零影响，
+     * 需要清理的用户自行填一个正整数（填 1 即只保留最新一份）。
+     */
+    val webDavBackupKeepCount: Int
+        get() = appCtx.getPrefString(PreferKey.webDavBackupKeepCount)
+            ?.trim()?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+
+    val webDavBookAutoUpload
+        get() = appCtx.getPrefBoolean(PreferKey.webDavBookAutoUpload, false)
 
     val recordHeapDump get() = appCtx.getPrefBoolean(PreferKey.recordHeapDump, false)
 
@@ -707,6 +818,10 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
     val autoCheckNewBackup get() = appCtx.getPrefBoolean(PreferKey.autoCheckNewBackup, true)
 
     val autoBackup get() = appCtx.getPrefBoolean(PreferKey.autoBackup, true)
+
+    val autoBackupWebDav get() = appCtx.getPrefBoolean(PreferKey.autoBackupWebDav, true)
+
+    val autoBackupIntervalDays get() = appCtx.getPrefInt(PreferKey.autoBackupIntervalDays, 1).coerceAtLeast(1)
 
     val liveUpdateNotifications
         get() = appCtx.getPrefBoolean(PreferKey.liveUpdateNotifications, false)
@@ -752,6 +867,9 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
 
     val mouseWheelPage
         get() = appCtx.getPrefBoolean(PreferKey.mouseWheelPage, true)
+
+    val mouseWheelScrollSpeed
+        get() = appCtx.getPrefInt(PreferKey.mouseWheelScrollSpeed, 100).coerceIn(10, 400)
 
     val paddingDisplayCutouts
         get() = appCtx.getPrefBoolean(PreferKey.paddingDisplayCutouts, false)
@@ -928,6 +1046,12 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
         get() = appCtx.getPrefBoolean(PreferKey.enableMangaHorizontalScroll, false)
         set(value) {
             appCtx.putPrefBoolean(PreferKey.enableMangaHorizontalScroll, value)
+        }
+
+    var mangaRightToLeft
+        get() = appCtx.getPrefBoolean(PreferKey.mangaRightToLeft, false)
+        set(value) {
+            appCtx.putPrefBoolean(PreferKey.mangaRightToLeft, value)
         }
 
     var mangaColorFilter

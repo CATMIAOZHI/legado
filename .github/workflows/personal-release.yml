@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Personal release version, for example 3.26082823-ry.1
+        description: Personal release version, for example 3.26110117-ry.1
         required: true
         type: string
       commit_sha:
@@ -65,7 +65,7 @@ jobs:
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6.3.0
@@ -98,7 +98,6 @@ jobs:
       - name: Run tests and build upgrade-compatible APK
         run: |
           chmod +x gradlew
-          # Stable 3.26082823 has unrelated failing JS/RSS baseline tests.
           # Gate the full Operit adaptation surface, then compile the complete APK.
           ./gradlew :app:testAppDebugUnitTest \
             --tests io.legado.app.api.controller.ReadableContentBoundaryTest \
@@ -164,7 +163,7 @@ jobs:
           VERSION_CODE: ${{ steps.apk.outputs.version_code }}
         run: |
           {
-            printf '基于 Legado 稳定版 3.26082823 的 Operit 阅读伴侣适配版。\n\n'
+            printf '基于 LegadoTeam/legado 主线（330e606c4）的 Operit 阅读伴侣适配版。\n\n'
             printf -- '- 修复 TXT 超长章节拆分时截尾、串章和混入下一章标题。\n'
             printf -- '- 目录重建与阅读进度原子更新；拆分范围变化后保守回到对应子节开头。\n'
             printf -- '- 阅读快照携带章节身份，拒绝将旧正文配到新目录。\n'

@@ -41,6 +41,24 @@
             app:allowDividerBelow="false"
             app:iconSpaceReserved="false" />
 
+        <io.legado.app.lib.prefs.EditTextPreference
+            android:defaultValue="0"
+            android:key="webDavBackupKeepCount"
+            android:summary="@string/webdav_backup_keep_count_s"
+            android:title="@string/webdav_backup_keep_count_t"
+            app:allowDividerAbove="false"
+            app:allowDividerBelow="false"
+            app:iconSpaceReserved="false" />
+
+        <io.legado.app.lib.prefs.SwitchPreference
+            android:defaultValue="false"
+            android:key="webDavBookAutoUpload"
+            android:summary="@string/webdav_book_auto_upload_s"
+            android:title="@string/webdav_book_auto_upload_t"
+            app:allowDividerAbove="false"
+            app:allowDividerBelow="false"
+            app:iconSpaceReserved="false" />
+
         <io.legado.app.lib.prefs.SwitchPreference
             android:defaultValue="false"
             android:key="webDavBookAutoRestore"
@@ -78,6 +96,12 @@
         app:layout="@layout/view_preference_category">
 
         <io.legado.app.lib.prefs.Preference
+            android:key="localPassword"
+            android:summary="@string/set_local_password_summary"
+            android:title="@string/set_local_password"
+            app:iconSpaceReserved="false" />
+
+        <io.legado.app.lib.prefs.Preference
             android:key="backupUri"
             android:summary="@string/select_backup_path"
             android:title="@string/backup_path"
@@ -97,7 +121,7 @@
 
         <io.legado.app.lib.prefs.Preference
             android:key="web_dav_backup"
-            android:summary="@string/backup_summary"
+            android:summary="@string/backup_destination_summary"
             android:title="@string/backup"
             app:iconSpaceReserved="false" />
 
@@ -120,10 +144,8 @@
             android:title="@string/only_latest_backup_t"
             app:iconSpaceReserved="false" />
 
-        <io.legado.app.lib.prefs.SwitchPreference
-            android:defaultValue="true"
+        <io.legado.app.lib.prefs.Preference
             android:key="autoBackup"
-            android:summary="@string/auto_backup_s"
             android:title="@string/auto_backup_t"
             app:allowDividerAbove="false"
             app:allowDividerBelow="false"

@@ -9,8 +9,10 @@ import io.legado.app.data.entities.ReplaceRule
 import io.legado.app.help.HighlightAnchor
 import io.legado.app.help.HighlightRuleMatcher
 import io.legado.app.help.book.BookContent
+import io.legado.app.ui.book.read.paragraph.ParagraphItem
 import io.legado.app.ui.book.read.page.provider.LayoutProgressListener
 import io.legado.app.ui.book.read.page.provider.TextChapterLayout
+import io.legado.app.ui.book.read.page.provider.HighlightSpacing
 import io.legado.app.utils.fastBinarySearchBy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -41,7 +43,19 @@ data class TextChapter(
     private val textPages = CopyOnWriteArrayList<TextPage>()
     val pages: List<TextPage> get() = textPages
 
+    @Volatile
+    var paragraphItems: List<ParagraphItem> = emptyList()
+        internal set
+
     private var layout: TextChapterLayout? = null
+
+    var highlightSpacing = HighlightSpacing()
+    var highlightSpacingBase: TextChapter? = null
+    var highlightSpacingJob: Job? = null
+    var highlightSpacingRequest: HighlightSpacing? = null
+
+    fun layoutWithHighlightSpacing(scope: CoroutineScope, spacing: HighlightSpacing): TextChapter? =
+        (highlightSpacingBase ?: this).layout?.withHighlightSpacing(scope, spacing)
 
     @Volatile
     var layoutTitleLength: Int = UNKNOWN_LAYOUT_TITLE_LENGTH
@@ -53,6 +67,26 @@ data class TextChapter(
     @Transient
     @Volatile
     var bodyContent: String = ""
+    // Only sampled on a completed layout. Special rendering may use different body coordinates.
+    private val bodyMatchesLayout by lazy {
+        val rendered = pages.joinToString("") { it.text }.drop(layoutTitleLength.coerceAtLeast(0))
+        rendered == bodyContent || rendered.length == bodyContent.length + 1 &&
+            rendered.endsWith('\n') && rendered.startsWith(bodyContent)
+    }
+
+    internal fun hasReadableBodyCoordinates() = isCompleted && hasBodyContent &&
+        layoutTitleLength >= 0 && operitReviewContractHash != null && bodyMatchesLayout
+
+    internal fun visibleSnapshot(start: Int, end: Int): io.legado.app.model.VisibleReadingSnapshot? {
+        if (isTransient || !hasReadableBodyCoordinates()) return null
+        val range = io.legado.app.model.visibleBodyRange(start, end, layoutTitleLength, bodyContent.length)
+            ?: return null
+        return io.legado.app.model.VisibleReadingSnapshot(
+            chapter.bookUrl, chapter.index, chapter.title, start, range.first, range.last + 1,
+            bodyContent.take(range.last + 1), chapter.url,
+        )
+    }
+
     internal var operitReviewContract: io.legado.app.api.OperitReviewParagraphContract? = null
     val operitReviewContractHash: String? get() = operitReviewContract?.hash
 
@@ -364,6 +398,7 @@ data class TextChapter(
     }
 
     fun cancelLayout() {
+        highlightSpacingJob?.cancel()
         invalidateHighlightRuleMatches()
         layout?.cancel()
         listener = null

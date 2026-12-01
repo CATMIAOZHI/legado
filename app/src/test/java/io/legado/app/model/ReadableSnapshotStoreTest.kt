@@ -7,6 +7,25 @@ import org.junit.Test
 class ReadableSnapshotStoreTest {
 
     @Test
+    fun rewindIsVisibleToANewReaderBeforeTheWriterRuns() {
+        val dir = java.nio.file.Files.createTempDirectory("legado-rewind").toFile()
+        try {
+            fun newReader() = SnapshotRewinds { book -> java.io.File(dir, book) }
+            val writer = newReader()
+            val a = writer.prepare("A")
+            writer.prepare("B")
+            writer.mark(a)
+            writer.clearIf("A") { false }
+            org.junit.Assert.assertTrue(newReader().isMarked("A"))
+            org.junit.Assert.assertFalse(newReader().isMarked("B"))
+            writer.clearIf("A") { true }
+            org.junit.Assert.assertFalse(newReader().isMarked("A"))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `snapshot persists only the safe body prefix`() {
         val snapshot = createReadableSnapshot(
             bookUrl = "book",

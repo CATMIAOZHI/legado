@@ -18,6 +18,11 @@ import io.legado.app.ui.book.read.ReadBookActivity
 import io.legado.app.utils.LogUtils
 import io.legado.app.utils.getPrefBoolean
 import io.legado.app.utils.postEvent
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 
 /**
@@ -27,8 +32,11 @@ import io.legado.app.utils.postEvent
 class MediaButtonReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (handleIntent(context, intent) && isOrderedBroadcast) {
-            abortBroadcast()
+        var loading: Job? = null
+        if (handleIntent(context, intent) { loading = it } && isOrderedBroadcast) abortBroadcast()
+        loading?.let { job ->
+            val pending = goAsync()
+            job.invokeOnCompletion { pending.finish() }
         }
     }
 
@@ -36,7 +44,9 @@ class MediaButtonReceiver : BroadcastReceiver() {
 
         private const val TAG = "MediaButtonReceiver"
 
-        fun handleIntent(context: Context, intent: Intent): Boolean {
+        private val coldStartLock = Mutex()
+
+        fun handleIntent(context: Context, intent: Intent, onColdStart: (Job) -> Unit = {}): Boolean {
             val intentAction = intent.action
             if (Intent.ACTION_MEDIA_BUTTON == intentAction) {
                 @Suppress("DEPRECATION")
@@ -71,14 +81,14 @@ class MediaButtonReceiver : BroadcastReceiver() {
                             }
                         }
 
-                        else -> readAloud(context)
+                        else -> readAloud(context, onColdStart = onColdStart)
                     }
                 }
             }
             return true
         }
 
-        fun readAloud(context: Context, isMediaKey: Boolean = true) {
+        fun readAloud(context: Context, isMediaKey: Boolean = true, onColdStart: (Job) -> Unit = {}) {
             when {
                 BaseReadAloudService.isRun -> {
                     if (BaseReadAloudService.isPlay()) {
@@ -113,13 +123,16 @@ class MediaButtonReceiver : BroadcastReceiver() {
                     if (ReadBook.book != null) {
                         ReadBook.readAloud()
                     } else {
-                        appDb.bookDao.lastReadBook?.let {
-                            ReadBook.resetData(it)
-                            ReadBook.clearTextChapter()
-                            ReadBook.loadContent(false) {
-                                ReadBook.readAloud()
+                        onColdStart(ReadBook.launch(Dispatchers.IO) {
+                            coldStartLock.withLock {
+                                if (ReadBook.book != null) return@withLock
+                                val lastBook = appDb.bookDao.lastReadBook ?: return@withLock
+                                if (ReadBook.book != null) return@withLock
+                                ReadBook.resetData(lastBook)
+                                ReadBook.clearTextChapter()
+                                ReadBook.loadContent(false) { ReadBook.readAloud() }
                             }
-                        }
+                        })
                     }
                 }
             }

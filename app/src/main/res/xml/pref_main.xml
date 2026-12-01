@@ -141,11 +141,23 @@
             app:iconSpaceReserved="false" />
 
         <io.legado.app.lib.prefs.Preference
+            android:icon="@drawable/ic_download"
+            android:key="personal_releases"
+            android:title="@string/personal_releases"
+            app:iconSpaceReserved="false" />
+
+        <io.legado.app.lib.prefs.Preference
             android:icon="@drawable/ic_exit"
             android:key="exit"
             android:title="@string/exit"
             app:iconSpaceReserved="false" />
 
     </io.legado.app.lib.prefs.PreferenceCategory>
+
+    <io.legado.app.lib.prefs.Preference
+        android:icon="@drawable/ic_more_vert"
+        android:key="myMore"
+        android:title="@string/reader_menu_more"
+        app:iconSpaceReserved="false" />
 
 </androidx.preference.PreferenceScreen>

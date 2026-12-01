@@ -343,7 +343,15 @@ object BookController {
      * chapter layout is still available. The body position is intentionally nullable: callers
      * must not derive it from durChapterPos because that value includes the rendered title.
      */
-    fun getReadingSnapshot(parameters: Map<String, List<String>>): ReturnData {
+    private class ReadingBoundaryUnavailable(message: String) : IllegalStateException(message)
+
+    private inline fun boundaryResponse(block: () -> ReturnData): ReturnData = try {
+        block()
+    } catch (error: ReadingBoundaryUnavailable) {
+        ReturnData().setErrorMsg(error.message.orEmpty())
+    }
+
+    fun getReadingSnapshot(parameters: Map<String, List<String>>): ReturnData = boundaryResponse {
         val requestedBookUrl = parameters["url"]?.firstOrNull()?.takeIf { it.isNotBlank() }
         val book = if (requestedBookUrl != null) {
             appDb.bookDao.getBook(requestedBookUrl)
@@ -380,7 +388,7 @@ object BookController {
      * Future chapters are rejected before content loading. The boundary is captured again after
      * loading so a concurrent backward progress change also fails closed.
      */
-    fun getReadableBookContent(parameters: Map<String, List<String>>, cachedOnly: Boolean = false): ReturnData {
+    fun getReadableBookContent(parameters: Map<String, List<String>>, cachedOnly: Boolean = false): ReturnData = boundaryResponse {
         val bookUrl = parameters["url"]?.firstOrNull()
             ?: return ReturnData().setErrorMsg("参数url不能为空，请指定书籍地址")
         val chapterIndex = parameters["index"]?.firstOrNull()?.toIntOrNull()
@@ -501,9 +509,7 @@ object BookController {
          * queued. A Binder query therefore sees an immediate backward seek and never combines
          * independently mutable ReadBook fields. Persisted data is only the process-death fallback.
          */
-        val liveBoundary = ReadBook.liveReadableBoundary?.takeIf {
-            it.bookUrl == book.bookUrl
-        }
+        val liveBoundary = ReadBook.readableBoundaryFor(book.bookUrl)
         val (savedBook, currentChapter) = appDb.runInTransaction(java.util.concurrent.Callable {
             val saved = appDb.bookDao.getBook(book.bookUrl) ?: book
             saved to appDb.bookChapterDao.getChapter(book.bookUrl, liveBoundary?.chapterIndex ?: saved.durChapterIndex)
@@ -511,6 +517,9 @@ object BookController {
         val chapterIndex = liveBoundary?.chapterIndex ?: savedBook.durChapterIndex
         val layoutPosition = liveBoundary?.layoutPosition ?: savedBook.durChapterPos
         val persistedSnapshot = if (liveBoundary == null) ReadableSnapshotStore.load(book.bookUrl) else null
+        if (liveBoundary == null && ReadableSnapshotStore.rewinds.isMarked(book.bookUrl)) {
+            throw ReadingBoundaryUnavailable("阅读进度正在更新，请打开正文后重试")
+        }
         val readableSnapshot = if (liveBoundary != null) {
             liveBoundary.safeSnapshot?.takeIf {
                 it.chapterIndex == chapterIndex &&
@@ -524,8 +533,8 @@ object BookController {
                     it.layoutPosition == layoutPosition
             }
         }
-        check((liveBoundary == null && persistedSnapshot == null) || readableSnapshot != null) {
-            "阅读目录或位置正在更新，请等待正文加载后重试"
+        if ((liveBoundary != null || persistedSnapshot != null) && readableSnapshot == null) {
+            throw ReadingBoundaryUnavailable("阅读目录或位置正在更新，请等待正文加载后重试")
         }
         val resolvedBodyPosition = readableSnapshot?.bodyPosition
         val resolvedBodyContent = readableSnapshot?.content

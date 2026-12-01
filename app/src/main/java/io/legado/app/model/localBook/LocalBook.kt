@@ -18,6 +18,7 @@ import io.legado.app.exception.NoBooksDirException
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.exception.TocEmptyException
 import io.legado.app.help.AppWebDav
+import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.ContentProcessor
 import io.legado.app.help.book.addType
@@ -28,6 +29,7 @@ import io.legado.app.help.book.getLocalUri
 import io.legado.app.help.book.getRemoteUrl
 import io.legado.app.help.book.isArchive
 import io.legado.app.help.book.isEpub
+import io.legado.app.help.book.isLocal
 import io.legado.app.help.book.isMobi
 import io.legado.app.help.book.isPdf
 import io.legado.app.help.book.isUmd
@@ -319,7 +321,7 @@ object LocalBook {
     /**
      * 导入本地文件
      */
-    fun importFile(uri: Uri): Book {
+    fun importFile(uri: Uri, preview: Book? = null): Book {
         val bookUrl: String
         //updateTime变量不要修改,否则会导致读取不到缓存
         val (fileName, _, _, updateTime, _) = FileDoc.fromUri(uri, false).apply {
@@ -329,21 +331,16 @@ object LocalBook {
         }
         var book = appDb.bookDao.getBook(bookUrl)
         if (book == null) {
-            val nameAuthor = analyzeNameAuthor(fileName)
-            book = Book(
-                type = BookType.text or BookType.local,
-                bookUrl = bookUrl,
-                name = nameAuthor.first,
-                author = nameAuthor.second,
-                originName = fileName,
-                latestChapterTime = updateTime,
-                order = appDb.bookDao.minOrder - 1
-            )
-            upBookInfo(book)
-            if (appDb.bookDao.insertIgnore(book) == -1L) {
-                throw NoStackTraceException(
-                    appCtx.getString(R.string.local_book_identity_conflict, book.name, book.author)
-                )
+            book = preview?.copy(bookUrl = bookUrl, originName = fileName,
+                latestChapterTime = updateTime, order = appDb.bookDao.minOrder - 1)
+                ?: previewImportFile(uri)
+            val name = book.name
+            var suffix = 2
+            while (appDb.bookDao.insertIgnore(book) == -1L) {
+                if (preview == null) throw NoStackTraceException(
+                    appCtx.getString(R.string.local_book_identity_conflict, book.name, book.author))
+                // Only confirmed shared copies opt into preserving both colliding books.
+                book.name = "$name (${suffix++})"
             }
         } else {
             withParserCacheInvalidated(book) {
@@ -356,6 +353,17 @@ object LocalBook {
             }
         }
         return book
+    }
+
+    /** Read the same metadata as importFile without changing the bookshelf. */
+    fun previewImportFile(uri: Uri): Book {
+        val file = FileDoc.fromUri(uri, false)
+        if (file.size == 0L) throw EmptyFileException("Unexpected empty File")
+        val (name, author) = analyzeNameAuthor(file.name)
+        return Book(type = BookType.text or BookType.local, bookUrl = file.toString(),
+            name = name, author = author, originName = file.name,
+            latestChapterTime = file.lastModified, order = appDb.bookDao.minOrder - 1)
+            .also(::upBookInfo)
     }
 
     fun upBookInfo(book: Book) {
@@ -452,10 +460,11 @@ object LocalBook {
         } else {
             books.add(importFile(uri))
         }
+        autoUploadToWebDav(books)
         return books
     }
 
-    fun importFiles(uris: List<Uri>): Pair<Set<Uri>, List<Book>> {
+    fun importFiles(uris: List<Uri>, previews: Map<Uri, Book> = emptyMap()): Pair<Set<Uri>, List<Book>> {
         val importedUris = linkedSetOf<Uri>()
         val importedBooks = mutableListOf<Book>()
         var firstError: Throwable? = null
@@ -467,7 +476,7 @@ object LocalBook {
                         it.matches(AppPattern.bookFileRegex)
                     }
                 } else {
-                    importedBooks.add(importFile(uri))
+                    importedBooks.add(importFile(uri, previews[uri]))
                 }
             }.onSuccess {
                 importedUris.add(uri)
@@ -480,7 +489,38 @@ object LocalBook {
             throw firstError
                 ?: NoStackTraceException("ImportFiles Error:\nAll input files occur error")
         }
+        autoUploadToWebDav(importedBooks)
         return importedUris to importedBooks
+    }
+
+    /**
+     * 导入完成后自动把书籍文件补传到 WebDAV 的 books 目录。
+     *
+     * 官方只提供「书详情 → ⁝ → 上传 WebDav」这个**手动**入口，而「备份」只打包
+     * bookshelf.json 等 16 个 json/xml 元数据、**完全不含书文件本身**。
+     * 结果是 A 机新加的书，B 机通过备份同步后只有书架条目没有文件，
+     * 打开时只能提示「选择文件」。
+     *
+     * 这里在本地导入成功后自动补传一次。约束：
+     * - 受「导入后自动上传本地书」开关控制（AppConfig.webDavBookAutoUpload），**默认关闭**
+     * - 未配置 WebDAV 时直接跳过（defaultBookWebDav 为 null）
+     * - 只处理本地书（isLocal 对 localTag 与 webDavTag 都返回 true，
+     *   所以 upload 把 origin 改成 webDavTag 之后依然认作本地书，阅读不受影响）
+     * - 任何失败只记日志，绝不向上抛，不能影响导入本身
+     */
+    private fun autoUploadToWebDav(books: List<Book>) {
+        if (books.isEmpty()) return
+        if (!AppConfig.webDavBookAutoUpload) return
+        val bookWebDav = AppWebDav.defaultBookWebDav ?: return
+        Coroutine.async {
+            books.forEach { book ->
+                if (book.isLocal) {
+                    bookWebDav.upload(book)
+                }
+            }
+        }.onError {
+            AppLog.put("自动上传书籍到 WebDav 失败\n${it.localizedMessage}", it)
+        }
     }
 
     /**

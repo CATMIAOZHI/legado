@@ -96,7 +96,9 @@ class HighlightTocIntegrationTest {
         ).readText()
 
         assertTrue(fragment.contains("viewModel.searchKey?.takeIf { it.isNotBlank() }"))
-        assertTrue(fragment.contains("queryChapterIndexes(book, normalizedSearchKey)"))
+        assertTrue(fragment.contains("currentSearchKey = normalizedSearchKey"))
+        assertTrue(fragment.contains("val searchKey = currentSearchKey"))
+        assertTrue(fragment.contains("queryChapterIndexes(book, searchKey)"))
     }
 
     @Test
@@ -138,7 +140,11 @@ class HighlightTocIntegrationTest {
         assertTrue(fragment.contains("EXTRA_HIGHLIGHT_LAYOUT_TITLE_LENGTH"))
         assertTrue(fragment.contains("EXTRA_HIGHLIGHT_ANCHOR_TEXT"))
         assertTrue(fragment.contains("highlight.chapterPosEnd - highlight.chapterPos == it.length"))
-        assertTrue(readBook.contains("if (hasPendingHighlightJump()) {"))
+        val pendingJumpGuard = readBook.substringAfter("fun saveRead(").substringBefore("val book = book ?: return")
+        assertTrue(pendingJumpGuard.contains("hasPendingHighlightJump()"))
+        assertTrue(pendingJumpGuard.contains("pendingPdfJump"))
+        assertTrue(pendingJumpGuard.contains("publishReadableBoundaryUnavailable()"))
+        assertTrue(pendingJumpGuard.contains("return"))
         assertTrue(readBook.countMatches("positionReady && !available") >= 2)
         assertTrue(readBook.contains("if (curTextChapter !== textChapter) return false"))
         assertEquals(2, readBook.countMatches("resolvePendingHighlightAnchor(book, textChapter)"))

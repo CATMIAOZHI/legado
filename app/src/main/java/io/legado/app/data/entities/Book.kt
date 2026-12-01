@@ -211,6 +211,12 @@ data class Book(
         return config.reverseToc
     }
 
+    fun setReverseTocDisplay(reversed: Boolean) {
+        config.reverseTocDisplay = reversed
+    }
+
+    fun getReverseTocDisplay(): Boolean = config.reverseTocDisplay
+
     fun setTocExpanded(expanded: Boolean) {
         config.tocExpanded = expanded
     }
@@ -476,6 +482,7 @@ data class Book(
         if (ReadBook.book?.bookUrl == bookUrl) {
             ReadBook.book = null
         }
+        saveReadRecordSnapshot()
         appDb.bookDao.delete(this)
     }
 
@@ -490,8 +497,16 @@ data class Book(
     }
 
     @Parcelize
+    data class ParagraphAnchor(
+        val chapterUrl: String,
+        val itemId: String,
+        val chapterPosition: Int
+    ) : Parcelable
+
+    @Parcelize
     data class ReadConfig(
         var reverseToc: Boolean = false,
+        var reverseTocDisplay: Boolean = false,
         var tocExpanded: Boolean = true,
         var pageAnim: Int? = null,
         var reSegment: Boolean = false,
@@ -510,7 +525,8 @@ data class Book(
         var playSpeed: Float = 1.0f,     //音频播放速度
         var useGlobalAudioSkip: Boolean = false,
         // 阅读页手动选择的替换规则；旧书籍配置缺失时保持空集合。
-        var manualReplaceRuleIds: List<Long> = emptyList()
+        var manualReplaceRuleIds: List<Long> = emptyList(),
+        var paragraphAnchor: ParagraphAnchor? = null
     ) : Parcelable
 
     class Converters {

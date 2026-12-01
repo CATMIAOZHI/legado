@@ -23,6 +23,11 @@ class UpdateDialogLifecycleTest {
         assertTrue(about.contains("\"personal_releases\" -> openUrl(R.string.personal_releases_url)"))
         assertTrue(preferences.contains("\"personal_releases\""))
         assertFalse(preferences.contains("\"check_beta_update\""))
+        val my = projectFile("src/main/java/io/legado/app/ui/main/my/MyFragment.kt").readText()
+        val mainPreferences = projectFile("src/main/res/xml/pref_main.xml").readText()
+        assertTrue(my.contains("getString(R.string.personal_releases_url)"))
+        assertTrue(mainPreferences.contains("\"personal_releases\""))
+        assertFalse(my.contains("checkAppUpdate("))
         assertFalse(about.contains("AppUpdate"))
         assertTrue(projectFile("src/main/res/values/strings.xml").readText()
             .contains("https://github.com/CATMIAOZHI/legado/releases</string>"))
@@ -41,7 +46,7 @@ class UpdateDialogLifecycleTest {
     }
 
     @Test
-    fun `update dialog keeps beta browser and formal download actions distinct`() {
+    fun `update dialog uses the system download action for beta and formal updates`() {
         val source = projectFile(
             "src/main/java/io/legado/app/ui/about/UpdateDialog.kt"
         ).readText()
@@ -49,9 +54,13 @@ class UpdateDialogLifecycleTest {
         assertTrue(source.contains("putBoolean(\"isBeta\", updateInfo.isBeta)"))
         assertTrue(source.contains("binding.betaActions.isVisible = true"))
         assertTrue(source.contains("setLayout(0.9f, 0.8f)"))
-        assertTrue(source.contains("if (isBetaUpdate) R.string.beta_update_now else R.string.action_download"))
-        assertTrue(source.contains("url?.takeIf(String::isNotBlank)?.let { requireContext().openUrl(it) }"))
-        assertTrue(source.contains("startDownload(url)"))
+        assertTrue(source.contains("binding.btnBetaUpdate.setText(R.string.beta_update_now)"))
+        assertTrue(source.contains("startDownload(arguments?.getString(\"url\"))"))
+        assertFalse(
+            source.substringAfter("binding.btnBetaUpdate.setOnClickListener")
+                .substringBefore("if (!isBetaUpdate)")
+                .contains("openUrl")
+        )
     }
 
     @Test
@@ -101,6 +110,18 @@ class UpdateDialogLifecycleTest {
                 .readText()
                 .contains("android:id=\"@+id/menu_download_alternate_mirror\"")
         )
+    }
+
+    @Test
+    fun `manual update errors show their message without a redundant action prefix`() {
+        val shared = projectFile(
+            "src/main/java/io/legado/app/ui/about/CheckAppUpdate.kt"
+        ).readText()
+        assertTrue(shared.contains("AppUpdate.checkBeta(lifecycleScope)"))
+        assertTrue(shared.contains("AppUpdate.gitHubUpdate.check(lifecycleScope)"))
+        assertTrue(shared.contains("appCtx.toastOnUi(it.localizedMessage)"))
+        assertFalse(shared.contains("getString(R.string.check_update)"))
+        assertFalse(shared.contains("getString(R.string.check_beta_update)"))
     }
 
     private fun projectFile(pathInApp: String): File {

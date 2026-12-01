@@ -32,7 +32,11 @@ class ReadAloudSpeakingPositionSourceTest {
 
         assertTrue(activityKt.contains("lastReadAloudChapterIndex == speakingChapterIndex"))
         assertTrue(activityKt.contains("?: ReadAloud.readAloudChapterStart"))
-        assertTrue(activityKt.contains("lastReadAloudChapterIndex = ReadAloud.readAloudChapterIndex"))
+        val observer = activityKt.substringAfter("observeEventSticky<BaseReadAloudService.ReadingProgress>")
+            .substringBefore("observeEvent<ParagraphTtsStart>")
+        val remember = observer.indexOf("lastReadAloudChapterIndex = progress.chapterIndex")
+        assertTrue(observer.indexOf("progress.bookUrl != ReadBook.book?.bookUrl") in 0 until remember)
+        assertTrue(observer.indexOf("progress.chapterIndex != ReadAloud.readAloudChapterIndex") in 0 until remember)
     }
 
     @Test
