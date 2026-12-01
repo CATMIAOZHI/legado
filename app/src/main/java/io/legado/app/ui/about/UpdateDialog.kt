@@ -7,7 +7,6 @@ import androidx.core.view.isVisible
 import io.legado.app.R
 import io.legado.app.base.BaseDialogFragment
 import io.legado.app.databinding.DialogUpdateBinding
-import io.legado.app.help.config.LocalConfig
 import io.legado.app.help.update.AppUpdate
 import io.legado.app.lib.theme.primaryColor
 import io.legado.app.model.Download
@@ -110,11 +109,6 @@ class UpdateDialog() : BaseDialogFragment(R.layout.dialog_update) {
                         .ifBlank { arguments?.getString("url").orEmpty() }
                         .takeIf(String::isNotBlank)
                         ?.let { url -> requireContext().openUrl(url) }
-                    R.id.menu_ignore_version -> {
-                        LocalConfig.ignoreUpdateVersion = arguments?.getString("newVersion")
-                        toastOnUi(R.string.ignore_this_version)
-                        dismiss()
-                    }
                 }
                 return@setOnMenuItemClickListener true
             }

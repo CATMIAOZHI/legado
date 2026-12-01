@@ -401,7 +401,7 @@ class AppUpdateSelectorTest {
     }
 
     @Test
-    fun updateFallbackAndIgnorePoliciesStayScoped() {
+    fun updateFallbackUrlsStayScoped() {
         val githubUrl = "https://github.com/example/app.apk"
         val cdnUrl = resolveAppUpdateDownloadUrl("legado_app_release.apk", githubUrl)
 
@@ -431,8 +431,6 @@ class AppUpdateSelectorTest {
         )
         assertEquals(githubUrl, update.backupDownloadUrl)
         assertNull(resolveAppUpdateBackupUrl(githubUrl, githubUrl))
-        assertTrue(isIgnoredAppUpdate("3.26080220", "3.26080220"))
-        assertFalse(isIgnoredAppUpdate("3.26080221", "3.26080220"))
     }
 
     @Test

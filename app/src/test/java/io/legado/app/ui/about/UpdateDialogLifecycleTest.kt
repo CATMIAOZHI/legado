@@ -8,12 +8,16 @@ import java.io.File
 class UpdateDialogLifecycleTest {
 
     @Test
-    fun `update callbacks skip dialogs after fragment state is saved`() {
-        val main = functionBody(
-            "src/main/java/io/legado/app/ui/main/MainActivity.kt",
-            "private suspend fun upVersion()",
-            "private suspend fun setLocalPassword()"
-        )
+    fun `startup does not check for upstream app updates`() {
+        val main = projectFile("src/main/java/io/legado/app/ui/main/MainActivity.kt").readText()
+        val settings = projectFile("src/main/res/xml/pref_config_other.xml").readText()
+
+        assertFalse(main.contains("AppUpdate"))
+        assertFalse(settings.contains("autoUpdateVariant"))
+    }
+
+    @Test
+    fun `manual update callbacks skip dialogs after fragment state is saved`() {
         val about = functionBody(
             "src/main/java/io/legado/app/ui/about/AboutFragment.kt",
             "private fun checkUpdate()",
@@ -25,7 +29,6 @@ class UpdateDialogLifecycleTest {
             "private fun joinQQGroup("
         )
 
-        assertGuardBeforeDialog(main, "supportFragmentManager.isStateSaved")
         assertGuardBeforeDialog(about, "childFragmentManager.isStateSaved")
         assertGuardBeforeDialog(beta, "childFragmentManager.isStateSaved")
     }

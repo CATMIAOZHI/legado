@@ -27,9 +27,4 @@
         android:title="@string/download_from_second_cdn"
         app:showAsAction="never" />
 
-    <item
-        android:id="@+id/menu_ignore_version"
-        android:title="@string/ignore_this_version"
-        app:showAsAction="never" />
-
 </menu>

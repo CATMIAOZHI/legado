@@ -120,6 +120,3 @@ internal fun resolveAppUpdateAlternateMirrorUrl(
 
 internal fun resolveAppUpdateBackupUrl(primaryUrl: String, githubUrl: String): String? =
     githubUrl.takeUnless { it == primaryUrl }
-
-internal fun isIgnoredAppUpdate(versionName: String, ignoredVersion: String?): Boolean =
-    versionName == ignoredVersion
