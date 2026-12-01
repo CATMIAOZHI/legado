@@ -17,8 +17,8 @@
         <FrameLayout
             android:id="@+id/drag_handle"
             android:layout_width="48dp"
-            android:layout_height="match_parent"
-            android:layout_gravity="center"
+            android:layout_height="48dp"
+            android:layout_gravity="end|center_vertical"
             android:clickable="true"
             android:contentDescription="@string/review_resize_handle"
             android:focusable="true"

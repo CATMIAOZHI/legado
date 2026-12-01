@@ -170,7 +170,7 @@ jobs:
             printf -- '- 阅读快照携带章节身份，拒绝将旧正文配到新目录。\n'
             printf -- '- 翻页进度通知后台合并；段评窗口自动刷新，原生书评失败时保留 AI 段评。\n'
             printf -- '- 唯一段落指纹匹配避免评论串段，评论增删后同步更新数量。\n\n'
-            printf '已有 TXT 请在更新后重新解析一次目录，使已存字节范围和伴读缓存更新。\n\n'
+            printf '首次打开旧 TXT 时会按需升级目录，并按原章节字节范围恢复阅读位置。\n\n'
             printf '包名：`com.legado.app.debug`  \n'
             printf '版本码：`%s`  \n' "$VERSION_CODE"
             printf '提交：`%s`  \n\n' "$BUILD_COMMIT"

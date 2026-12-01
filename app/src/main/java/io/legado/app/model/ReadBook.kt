@@ -5,6 +5,7 @@ import io.legado.app.constant.EventBus
 import io.legado.app.constant.PageAnim.scrollPageAnim
 import io.legado.app.constant.PreferKey
 import io.legado.app.api.OperitReadingCompanionBridge
+import io.legado.app.help.book.isLocalTxt
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
@@ -1632,6 +1633,7 @@ object ReadBook : CoroutineScope by MainScope() {
             publishReadableBoundaryUnavailable()
             return
         }
+        val catalogTime = book.latestChapterTime
         val chapterIndex = expectedBoundary.chapterIndex
         val layoutPosition = expectedBoundary.layoutPosition
         val readableSnapshot = curTextChapter?.takeIf {
@@ -1674,7 +1676,16 @@ object ReadBook : CoroutineScope by MainScope() {
                     if (liveReadableBoundaryRef.get() !== publishedBoundary) {
                         return@synchronized
                     }
-                    book.update()
+                    if (book.isLocalTxt) {
+                        val saved = appDb.runInTransaction<Boolean> {
+                            if (!appDb.bookDao.hasCatalogTime(book.bookUrl, catalogTime)) return@runInTransaction false
+                            book.update()
+                            true
+                        }
+                        if (!saved) return@synchronized
+                    } else {
+                        book.update()
+                    }
                     if (liveReadableBoundaryRef.get() !== publishedBoundary) {
                         ReadableSnapshotStore.invalidate(book.bookUrl)
                         return@synchronized
@@ -1964,7 +1975,7 @@ internal fun BookHighlight.isForBook(book: Book?): Boolean {
 }
 
 internal fun BookHighlight.isForChapter(book: Book?, chapter: BookChapter): Boolean {
-    return isForBook(book) && book?.bookUrl == chapter.bookUrl && chapterUrl == chapter.url
+    return chapterPos >= 0 && isForBook(book) && book?.bookUrl == chapter.bookUrl && chapterUrl == chapter.url
 }
 
 internal fun BookHighlight.bindLegacyChapter(

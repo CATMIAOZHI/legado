@@ -972,6 +972,7 @@ class ReadBookActivity : BaseReadBookActivity(),
         aiReviewRequestGeneration++
         aiReviewRefreshPending = false
         combinedReviewSignature = null
+        clearAiReviewPreview()
         ChapterProvider.clearReviewProviders()
     }
 
@@ -2009,7 +2010,11 @@ class ReadBookActivity : BaseReadBookActivity(),
             return
         }
         val book = ReadBook.book ?: return
-        val aiSummary = activeAiReviewSummary
+        val page = ReadBook.curTextChapter?.takeIf { it.chapter.index == chapterIndex }
+        val pageHash = page?.operitReviewContractHash
+        val aiSummary = activeAiReviewSummary?.takeIf {
+            pageHash != null && activeAiReviewKey == "${book.bookUrl}#$chapterIndex@$pageHash"
+        }
         val aiCount = aiSummary?.counts?.get(paragraphNum) ?: 0
         val nativeCount = activeNativeReviewSummary?.counts?.get(paragraphNum) ?: 0
         val source = ReadBook.bookSource
@@ -2052,11 +2057,14 @@ class ReadBookActivity : BaseReadBookActivity(),
                 aiContentHash = aiSummary?.takeIf { paragraphNum in it.sourceParagraphIndices }?.contentHash,
                 aiParagraphIndex = aiSummary?.sourceParagraphIndices?.get(paragraphNum) ?: 0,
                 aiCount = aiCount,
+                pageHash = pageHash,
             )
         )
     }
 
     private fun loadReviewSummaryIfNeeded() {
+        (supportFragmentManager.findFragmentByTag(ReviewDetailDialog::class.simpleName)
+                as? ReviewDetailDialog)?.dismissIfPageChanged()
         val book = ReadBook.book ?: run {
             clearReviewSummaryProviders()
             return
@@ -2245,6 +2253,7 @@ class ReadBookActivity : BaseReadBookActivity(),
         aiReviewRequestGeneration++
         aiReviewRefreshPending = false
         combinedReviewSignature = null
+        clearAiReviewPreview()
         ChapterProvider.clearReviewProviders()
     }
 
@@ -2294,6 +2303,7 @@ class ReadBookActivity : BaseReadBookActivity(),
             applyCombinedReviewProviders(chapterIndex)
         }
         val requestGeneration = ++aiReviewRequestGeneration
+        val previousAuthority = activeAiReviewSummary?.authority
         aiReviewLoadingKey = key
         aiReviewRefreshPending = false
         Coroutine.async(lifecycleScope, IO) {
@@ -2301,7 +2311,8 @@ class ReadBookActivity : BaseReadBookActivity(),
                 bookId = book.bookUrl,
                 chapterIndex = chapterIndex,
                 contentHash = contentHash,
-                contract = textChapter?.operitReviewContract,
+                contract = textChapter.operitReviewContract,
+                previousAuthority = previousAuthority,
             )
         }.onSuccess(Main) { result ->
             if (requestGeneration != aiReviewRequestGeneration) return@onSuccess
@@ -2317,9 +2328,7 @@ class ReadBookActivity : BaseReadBookActivity(),
                 return@onSuccess
             }
             if (result == null) {
-                activeAiReviewSummary = null
-                activeAiReviewKey = null
-                applyCombinedReviewProviders(chapterIndex)
+                // A different reading key was cleared before the query. Keep this page on IPC failure.
                 consumePendingAiReviewRefresh()
                 return@onSuccess
             }
@@ -2363,6 +2372,7 @@ class ReadBookActivity : BaseReadBookActivity(),
             nativeSummary?.counts.isNullOrEmpty() &&
             aiSummary?.counts.isNullOrEmpty()
         ) {
+            clearAiReviewPreview()
             ChapterProvider.clearReviewProviders()
             if (hadAppliedProvider) {
                 binding.readView.upContent(relativePosition = 0, resetPageOffset = false)
@@ -2398,8 +2408,9 @@ class ReadBookActivity : BaseReadBookActivity(),
         scheduleAiReviewPreview()
     }
 
-    private fun scheduleAiReviewPreview() {
+    private fun clearAiReviewPreview() {
         aiReviewPreviewRunnable?.let(handler::removeCallbacks)
+        aiReviewPreviewRunnable = null
         val previousPreview = aiReviewPreviewView
         aiReviewPreviewView = null
         // Page changes can arrive from computeScroll while the parent is recording its
@@ -2410,6 +2421,10 @@ class ReadBookActivity : BaseReadBookActivity(),
                 (preview.parent as? ViewGroup)?.removeView(preview)
             }
         }
+    }
+
+    private fun scheduleAiReviewPreview() {
+        clearAiReviewPreview()
         aiReviewPreviewRunnable = Runnable {
             if (isFinishing || isDestroyed || menuLayoutIsVisible) return@Runnable
             val page = binding.readView.curPage.textPage
@@ -2453,13 +2468,23 @@ class ReadBookActivity : BaseReadBookActivity(),
         aiReviewPreviewView?.let(root::removeView)
         val backgroundColor = bottomBackground
         val foregroundColor = getPrimaryTextColor(ColorUtils.isColorLight(backgroundColor))
+        val readingKey = activeAiReviewKey ?: return
         val preview = TextView(this).apply {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             textSize = 14f
             setTextColor(foregroundColor)
-            this.text = "✨ ${text.trim()}"
-            setPadding(12.dpToPx(), 7.dpToPx(), 12.dpToPx(), 7.dpToPx())
+            this.text = text.trim()
+            contentDescription = getString(R.string.review) + " · " + this.text
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = 48.dpToPx()
+            compoundDrawablePadding = 8.dpToPx()
+            val icon = context.getDrawable(R.drawable.ic_review_comment)?.mutate()?.apply {
+                setTint(foregroundColor)
+                setBounds(0, 0, 16.dpToPx(), 16.dpToPx())
+            }
+            setCompoundDrawablesRelative(icon, null, null, null)
+            setPaddingRelative(14.dpToPx(), 6.dpToPx(), 14.dpToPx(), 6.dpToPx())
             background = GradientDrawable().apply {
                 setColor(ColorUtils.withAlpha(backgroundColor, 0.94f))
                 cornerRadius = 16.dpToPx().toFloat()
@@ -2467,6 +2492,7 @@ class ReadBookActivity : BaseReadBookActivity(),
             }
             alpha = 0f
             setOnClickListener {
+                if (activeAiReviewKey != readingKey) return@setOnClickListener
                 val count = (activeNativeReviewSummary?.counts?.get(paragraphNum) ?: 0) +
                     (activeAiReviewSummary?.counts?.get(paragraphNum) ?: 0)
                 onReviewClick(paragraphNum, count, chapterIndex)

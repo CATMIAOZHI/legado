@@ -53,7 +53,7 @@ class ReviewDetailMediaSourceTest {
         val binding = dialogSource()
             .substringAfter("val replyIndent = mainAvatarSize")
             .substringBefore("override fun registerListener")
-        val replyBranch = binding.indexOf("\n            if (item.isReply) {")
+        val replyBranch = binding.indexOf("val replyToName = item.replyToName")
         val badgeVisibility = binding.indexOf("binding.llBadges.visibility")
         val badgeBinding = binding.indexOf("bindBadges(binding.llBadges, item.badges)")
         val contentVisibility = binding.indexOf("val hasText")
@@ -77,14 +77,14 @@ class ReviewDetailMediaSourceTest {
     }
 
     @Test
-    fun `reply likes are shown only for positive counts`() {
+    fun `like counts occupy space only for comments with likes`() {
         val binding = dialogSource()
             .substringAfter("binding.tvTime.text = item.time.orEmpty()")
             .substringBefore("private fun bindReviewImage")
 
         assertTrue(
             binding.contains(
-                "val showLikeArea = !item.isReply || (likeCount != null && likeCount > 0)"
+                "val showLikeArea = likeCount != null && likeCount > 0"
             )
         )
         assertTrue(binding.contains("if (showLikeArea)"))

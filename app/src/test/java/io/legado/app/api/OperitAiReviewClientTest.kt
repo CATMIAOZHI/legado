@@ -6,6 +6,18 @@ import org.junit.Test
 import org.json.JSONObject
 
 class OperitAiReviewClientTest {
+    @Test fun `unavailable publisher and an authoritative empty summary are distinct`() {
+        fun parse(data: JSONObject) = OperitAiReviewClient.parseSummary("orbit", "page", null, data)
+        val state = JSONObject().put("enabled", true).put("ready", false)
+        assertEquals(emptyMap<Int, Int>(), parse(state)?.counts)
+        assertNull(parse(JSONObject()))
+        assertNull(parse(state.put("ready", true)))
+        assertEquals(emptyMap<Int, Int>(), parse(state.put("comments", org.json.JSONArray()))?.counts)
+        assertEquals(emptyMap<Int, Int>(), parse(JSONObject().put("enabled", false))?.counts)
+        val comments = org.json.JSONArray().put(JSONObject().put("paragraphIndex", 3).put("count", 2))
+        assertEquals(mapOf(3 to 2), parse(state.put("contentHash", "page").put("comments", comments))?.counts)
+    }
+
     @Test fun `unique unchanged paragraph can move but changed ambiguous or unversioned text cannot`() {
         val contract = OperitReviewParagraphContractSupport.fromTextList(listOf("inserted","original"))!!
         val summary = JSONObject().put("contentHash","old").put("remapRequired",true)

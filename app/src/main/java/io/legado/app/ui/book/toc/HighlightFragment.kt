@@ -23,6 +23,7 @@ import io.legado.app.ui.book.read.HighlightNoteDialog
 import io.legado.app.ui.widget.recycler.UpLinearLayoutManager
 import io.legado.app.ui.widget.recycler.VerticalDivider
 import io.legado.app.utils.applyNavigationBarPadding
+import io.legado.app.utils.toastOnUi
 import io.legado.app.utils.setEdgeEffectColor
 import io.legado.app.utils.showDialogFragment
 import io.legado.app.utils.viewbindingdelegate.viewBinding
@@ -143,6 +144,11 @@ class HighlightFragment : VMBaseFragment<TocViewModel>(R.layout.fragment_bookmar
         activity?.run {
             setResult(Activity.RESULT_OK, Intent().apply {
                 putExtra("index", chapterIndex)
+                if (highlight.chapterPos < 0) {
+                    toastOnUi(R.string.highlight_open_chapter)
+                    putExtra("chapterPos", 0)
+                    return@apply
+                }
                 putExtra("chapterPos", highlight.chapterPos)
                 putExtra(
                     TocActivityResult.EXTRA_HIGHLIGHT_LAYOUT_TITLE_LENGTH,

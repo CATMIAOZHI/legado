@@ -1327,4 +1327,8 @@
     <string name="reader_menu_zone_more">更多選單</string>
     <string name="live_update_notifications">即時更新通知</string>
     <string name="live_update_notifications_summary">在 Android 16 上將系統允許的進度通知提升為即時更新</string>
+    <string name="personal_releases">查看個人版發佈</string>
+    <string name="review_companion_retry">暫時無法讀取伴讀段評，點此重試</string>
+    <string name="highlight_open_chapter">已開啟對應章節，未能準確定位原標註文字</string>
+    <string name="review_native_retry">書源段評載入失敗，點此重試</string>
 </resources>

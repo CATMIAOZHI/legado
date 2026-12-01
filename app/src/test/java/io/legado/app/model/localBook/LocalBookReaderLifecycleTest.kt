@@ -39,7 +39,7 @@ class LocalBookReaderLifecycleTest {
         val source = readProjectFile(
             "src/main/java/io/legado/app/ui/book/read/ReadBookViewModel.kt"
         )
-        val checkBlock = source.substringAfter("private fun checkLocalBookFileExist")
+        val checkBlock = source.substringAfter("private suspend fun checkLocalBookFileExist")
             .substringBefore("private suspend fun loadBookInfo")
 
         assertTrue(checkBlock.contains("LocalBook.getBookInputStream(book).use {}"))

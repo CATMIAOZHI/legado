@@ -17,20 +17,15 @@ class UpdateDialogLifecycleTest {
     }
 
     @Test
-    fun `manual update callbacks skip dialogs after fragment state is saved`() {
-        val about = functionBody(
-            "src/main/java/io/legado/app/ui/about/AboutFragment.kt",
-            "private fun checkUpdate()",
-            "private fun checkBetaUpdate()"
-        )
-        val beta = functionBody(
-            "src/main/java/io/legado/app/ui/about/AboutFragment.kt",
-            "private fun checkBetaUpdate()",
-            "private fun joinQQGroup("
-        )
-
-        assertGuardBeforeDialog(about, "childFragmentManager.isStateSaved")
-        assertGuardBeforeDialog(beta, "childFragmentManager.isStateSaved")
+    fun `about opens personal releases without an upstream update check`() {
+        val about = projectFile("src/main/java/io/legado/app/ui/about/AboutFragment.kt").readText()
+        val preferences = projectFile("src/main/res/xml/about.xml").readText()
+        assertTrue(about.contains("\"personal_releases\" -> openUrl(R.string.personal_releases_url)"))
+        assertTrue(preferences.contains("\"personal_releases\""))
+        assertFalse(preferences.contains("\"check_beta_update\""))
+        assertFalse(about.contains("AppUpdate"))
+        assertTrue(projectFile("src/main/res/values/strings.xml").readText()
+            .contains("https://github.com/CATMIAOZHI/legado/releases</string>"))
     }
 
     @Test
@@ -106,30 +101,6 @@ class UpdateDialogLifecycleTest {
                 .readText()
                 .contains("android:id=\"@+id/menu_download_alternate_mirror\"")
         )
-    }
-
-    @Test
-    fun `manual update errors show their message without a redundant action prefix`() {
-        val source = projectFile(
-            "src/main/java/io/legado/app/ui/about/AboutFragment.kt"
-        ).readText()
-        val official = source.substringAfter("private fun checkUpdate()")
-            .substringBefore("private fun checkBetaUpdate()")
-        val beta = source.substringAfter("private fun checkBetaUpdate()")
-            .substringBefore("private fun joinQQGroup(")
-
-        assertTrue(official.contains("appCtx.toastOnUi(it.localizedMessage)"))
-        assertFalse(official.contains("getString(R.string.check_update)"))
-        assertTrue(beta.contains("appCtx.toastOnUi(it.localizedMessage)"))
-        assertFalse(beta.contains("getString(R.string.check_beta_update)"))
-    }
-
-    private fun assertGuardBeforeDialog(source: String, guard: String) {
-        assertTrue(source.indexOf(guard) in 0 until source.indexOf("UpdateDialog(it)"))
-    }
-
-    private fun functionBody(path: String, start: String, end: String): String {
-        return projectFile(path).readText().substringAfter(start).substringBefore(end)
     }
 
     private fun projectFile(pathInApp: String): File {

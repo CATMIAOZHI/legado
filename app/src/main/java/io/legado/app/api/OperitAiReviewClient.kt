@@ -19,8 +19,10 @@ internal object OperitAiReviewClient {
         chapterIndex: Int,
         contentHash: String,
         contract: OperitReviewParagraphContract? = null,
+        previousAuthority: String? = null,
     ): OperitAiReviewSummary? {
-        for (authority in installedAuthorities()) {
+        var empty: OperitAiReviewSummary? = null
+        for (authority in installedAuthorities().sortedBy { it != previousAuthority }) {
             val data = query(
                 authority = authority,
                 path = "reviews/summary",
@@ -31,39 +33,56 @@ internal object OperitAiReviewClient {
                     "mappingVersion" to OperitReviewParagraphContractSupport.MAPPING_VERSION,
                 ),
             ) ?: continue
-            if (!data.optBoolean("enabled") || !data.optBoolean("ready")) continue
-            val comments = data.optJSONArray("comments") ?: continue
-            val counts = linkedMapOf<Int, Int>()
-            val previews = linkedMapOf<Int, String>()
-            val sources = linkedMapOf<Int,Int>()
-            val ambiguous = hashSetOf<Int>()
-            repeat(comments.length()) { index ->
-                val item = comments.optJSONObject(index) ?: return@repeat
-                val sourceIndex = item.optInt("paragraphIndex")
-                val paragraphIndex = mapOperitParagraph(data,item,contentHash,contract) ?: return@repeat
-                if (paragraphIndex in ambiguous) return@repeat
-                if (paragraphIndex in sources) {
-                    ambiguous += paragraphIndex
-                    sources.remove(paragraphIndex); counts.remove(paragraphIndex); previews.remove(paragraphIndex)
-                    return@repeat
-                }
-                val count = item.optInt("count")
-                if (paragraphIndex <= 0 || count <= 0) return@repeat
-                counts[paragraphIndex] = count
-                sources[paragraphIndex] = sourceIndex
-                item.optString("preview").trim().takeIf(String::isNotBlank)?.let {
-                    previews[paragraphIndex] = it
-                }
+            val summary = parseSummary(authority, contentHash, contract, data) ?: continue
+            if (summary.counts.isNotEmpty()) return summary
+            if (authority == previousAuthority || empty == null && previousAuthority == null) {
+                empty = summary
             }
-            return OperitAiReviewSummary(
-                authority = authority,
-                contentHash = data.optString("contentHash", contentHash),
-                counts = counts,
-                previews = previews,
-                sourceParagraphIndices = sources,
-            )
         }
-        return null
+        // A null result means that the previous publisher could not answer for this chapter.
+        return empty
+    }
+
+    internal fun parseSummary(
+        authority: String,
+        contentHash: String,
+        contract: OperitReviewParagraphContract?,
+        data: JSONObject,
+    ): OperitAiReviewSummary? {
+        if (data.opt("enabled") == false || data.opt("enabled") == true && data.opt("ready") == false) {
+            return OperitAiReviewSummary(authority, contentHash, emptyMap(), emptyMap())
+        }
+        if (!data.optBoolean("enabled") || !data.optBoolean("ready")) return null
+        val comments = data.optJSONArray("comments") ?: return null
+        val counts = linkedMapOf<Int, Int>()
+        val previews = linkedMapOf<Int, String>()
+        val sources = linkedMapOf<Int,Int>()
+        val ambiguous = hashSetOf<Int>()
+        repeat(comments.length()) { index ->
+            val item = comments.optJSONObject(index) ?: return@repeat
+            val sourceIndex = item.optInt("paragraphIndex")
+            val paragraphIndex = mapOperitParagraph(data,item,contentHash,contract) ?: return@repeat
+            if (paragraphIndex in ambiguous) return@repeat
+            if (paragraphIndex in sources) {
+                ambiguous += paragraphIndex
+                sources.remove(paragraphIndex); counts.remove(paragraphIndex); previews.remove(paragraphIndex)
+                return@repeat
+            }
+            val count = item.optInt("count")
+            if (paragraphIndex <= 0 || count <= 0) return@repeat
+            counts[paragraphIndex] = count
+            sources[paragraphIndex] = sourceIndex
+            item.optString("preview").trim().takeIf(String::isNotBlank)?.let {
+                previews[paragraphIndex] = it
+            }
+        }
+        return OperitAiReviewSummary(
+            authority = authority,
+            contentHash = data.optString("contentHash", contentHash),
+            counts = counts,
+            previews = previews,
+            sourceParagraphIndices = sources,
+        )
     }
 
     fun getDetail(
@@ -83,8 +102,8 @@ internal object OperitAiReviewClient {
                 "contentHash" to contentHash,
             ),
         ) ?: return null
-        if (!data.optBoolean("ready")) return emptyList()
-        val comments = data.optJSONArray("comments") ?: return emptyList()
+        if (!data.optBoolean("ready")) return null
+        val comments = data.optJSONArray("comments") ?: return null
         return buildList {
             repeat(comments.length()) { index ->
                 val item = comments.optJSONObject(index) ?: return@repeat
@@ -150,16 +169,18 @@ internal object OperitAiReviewClient {
                 parameters.forEach { (name, value) -> appendQueryParameter(name, value) }
             }
             .build()
-        val cursor = runCatching {
-            appCtx.contentResolver.query(uri, arrayOf(RESULT_COLUMN), null, null, null)
-        }.getOrNull() ?: return null
-        cursor.use {
-            if (!it.moveToFirst()) return null
-            val column = it.getColumnIndex(RESULT_COLUMN)
-            if (column < 0) return null
-            val root = runCatching { JSONObject(it.getString(column)) }.getOrNull() ?: return null
-            if (!root.optBoolean("isSuccess")) return null
-            return root.optJSONObject("data")
+        return try {
+            appCtx.contentResolver.query(uri, arrayOf(RESULT_COLUMN), null, null, null)?.use { cursor ->
+                if (!cursor.moveToFirst()) return null
+                val column = cursor.getColumnIndex(RESULT_COLUMN)
+                if (column < 0) return null
+                val result = JSONObject(cursor.getString(column))
+                result.takeIf { it.optBoolean("isSuccess") }?.optJSONObject("data")
+            }
+        } catch (cancel: java.util.concurrent.CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            null
         }
     }
 

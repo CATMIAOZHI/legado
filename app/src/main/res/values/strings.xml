@@ -1788,4 +1788,9 @@
     <string name="curl_converter_insert_failed">The editor is not ready</string>
     <string name="live_update_notifications">Live update notifications</string>
     <string name="live_update_notifications_summary">Promote supported progress notifications on Android 16 when allowed by the system</string>
+    <string name="personal_releases_url" translatable="false">https://github.com/CATMIAOZHI/legado/releases</string>
+    <string name="personal_releases">View personal releases</string>
+    <string name="review_companion_retry">Companion comments are temporarily unavailable. Tap to retry.</string>
+    <string name="highlight_open_chapter">Opening the chapter. The original selection could not be located.</string>
+    <string name="review_native_retry">Source comments could not be loaded. Tap to retry.</string>
 </resources>

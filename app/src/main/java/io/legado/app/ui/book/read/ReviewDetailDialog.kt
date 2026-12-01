@@ -89,6 +89,7 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
         aiContentHash: String? = null,
         aiParagraphIndex: Int = paragraphNum,
         aiCount: Int = 0,
+        pageHash: String? = null,
     ) : this() {
         arguments = Bundle().apply {
             putInt(ARG_PARAGRAPH_NUM, paragraphNum)
@@ -102,6 +103,7 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
             putString(ARG_AI_CONTENT_HASH, aiContentHash)
             putInt(ARG_AI_PARAGRAPH_INDEX, aiParagraphIndex)
             putInt("ai_count", aiCount)
+            putString(ARG_PAGE_HASH, pageHash)
         }
     }
 
@@ -125,6 +127,8 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
     private val aiObserver = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) { scheduleAiRefresh() }
     }
+    private var nativeLoadError: String? = null
+    private var companionRetry = false
     private var isLoading = false
     private var hasMore = true
     private var currentPage = 1
@@ -220,6 +224,7 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
     override fun onResume() {
         super.onResume()
         adapter.upResumed(true)
+        scheduleAiRefresh()
     }
 
     override fun onPause() {
@@ -243,37 +248,13 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
         binding.dragHandle.visible()
         binding.toolBar.setBackgroundResource(R.drawable.bg_review_toolbar)
         binding.toolBar.updateLayoutParams<ViewGroup.LayoutParams> {
-            height = 42.dpToPx()
+            height = ViewGroup.LayoutParams.WRAP_CONTENT
         }
-        binding.toolBar.minimumHeight = 0
-        binding.toolBar.setPadding(0, 0, 0, 0)
-        binding.toolBar.setContentInsetsRelative(6.dpToPx(), 6.dpToPx())
-        binding.toolBar.title = ""
-        binding.toolBar.subtitle = null
-        val oldCountView = binding.toolBar.findViewWithTag<View>("review_count_tag")
-        if (oldCountView != null) {
-            binding.toolBar.removeView(oldCountView)
-        }
-        run {
-            val countView = TextView(requireContext()).apply {
-                tag = "review_count_tag"
-                text = getString(R.string.review_total_count, totalCount)
-                visibility = if (totalCount > 0) View.VISIBLE else View.GONE
-                setTextColor(getCompatColor(R.color.secondaryText))
-                textSize = 14f
-                includeFontPadding = false
-                gravity = Gravity.CENTER_VERTICAL
-                maxLines = 1
-            }
-            val lp = androidx.appcompat.widget.Toolbar.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.END or Gravity.CENTER_VERTICAL
-            ).apply {
-                marginEnd = 8.dpToPx()
-            }
-            binding.toolBar.addView(countView, lp)
-        }
+        binding.toolBar.minimumHeight = 60.dpToPx()
+        binding.toolBar.setTitleTextColor(getCompatColor(R.color.primaryText))
+        binding.toolBar.setSubtitleTextColor(getCompatColor(R.color.primaryText))
+        binding.toolBar.setTitle(R.string.review)
+        updateCountSubtitle()
         binding.toolBar.setNavigationIcon(R.drawable.ic_baseline_close)
         binding.toolBar.setNavigationContentDescription(R.string.close)
         binding.toolBar.navigationIcon?.setTint(getCompatColor(R.color.secondaryText))
@@ -304,10 +285,39 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
             requireContext().contentResolver.registerContentObserver(it,true,aiObserver)
             aiObserverRegistered = true
         }
-        binding.tvMsg.setOnClickListener {
-            if (detailItems.isEmpty() && aiDetailItems.isEmpty()) loadDetailPage(paragraphNum,1,false)
-            else scheduleAiRefresh()
+        binding.tvFooterLeft.setOnClickListener { retryDetails() }
+        binding.tvMsg.setOnClickListener { retryDetails() }
+    }
+
+    private fun retryDetails() {
+        if (isLoading || dismissIfPageChanged()) return
+        val refreshCompanion = companionRetry
+        if (nativeLoadError != null || !refreshCompanion) loadDetailPage(paragraphNum, 1, false)
+        if (refreshCompanion) scheduleAiRefresh()
+    }
+
+    private fun updateDetailStatus() {
+        val hasRows = aiDetailItems.isNotEmpty() || detailItems.isNotEmpty()
+        if (hasRows) {
+            binding.tvMsg.gone()
+        } else {
+            binding.tvMsg.text = nativeLoadError ?: getString(
+                if (companionRetry) R.string.review_companion_retry else R.string.content_empty
+            )
+            binding.tvMsg.visible()
         }
+        val footer = when {
+            !hasRows -> null
+            nativeLoadError != null -> getString(R.string.review_native_retry)
+            companionRetry -> getString(R.string.review_companion_retry)
+            else -> null
+        }
+        binding.tvFooterLeft.text = footer
+        binding.tvFooterLeft.visibility = if (footer == null) View.GONE else View.VISIBLE
+    }
+
+    private fun updateCountSubtitle() {
+        binding.toolBar.subtitle = if (totalCount > 0) getString(R.string.review_total_count, totalCount) else null
     }
 
     private fun setupHeightDrag() {
@@ -388,38 +398,63 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
         super.onDestroyView()
     }
 
+    fun dismissIfPageChanged(): Boolean {
+        if (view == null || bookUrl.isEmpty() || isCurrentPage()) return false
+        if (!isRemoving) dismissAllowingStateLoss()
+        return true
+    }
+
+    private fun isCurrentPage(): Boolean {
+        if (ReadBook.book?.bookUrl != bookUrl || ReadBook.durChapterIndex != chapterIndex) return false
+        val pageHash = arguments?.getString(ARG_PAGE_HASH) ?: return true
+        return ReadBook.curTextChapter?.operitReviewContractHash == pageHash
+    }
+
     private fun scheduleAiRefresh() {
         if (view == null) return
         if (isLoading) { aiRefreshPending = true; return }
         aiRefreshJob?.cancel()
         aiRefreshJob = viewLifecycleOwner.lifecycleScope.launch {
             delay(200)
-            val contract = ReadBook.curTextChapter?.takeIf {
-                ReadBook.book?.bookUrl == bookUrl && it.chapter.index == chapterIndex
-            }?.operitReviewContract ?: return@launch
+            if (!isCurrentPage()) {
+                dismissAllowingStateLoss()
+                return@launch
+            }
+            val contract = ReadBook.curTextChapter?.operitReviewContract ?: return@launch
             val result = withContext(IO) {
-                val summary = OperitAiReviewClient.getSummary(bookUrl,chapterIndex,contract.hash,contract)
-                val authority = summary?.authority ?: aiAuthority
-                val hash = summary?.contentHash ?: aiContentHash
-                val sourceIndex = if (summary == null) aiParagraphIndex
-                    else summary.sourceParagraphIndices[paragraphNum] ?: 0
-                val items = if (summary != null && paragraphNum !in summary.counts) emptyList()
-                    else if (authority.isBlank() || hash.isBlank() || sourceIndex <= 0) null
-                    else OperitAiReviewClient.getDetail(authority,bookUrl,chapterIndex,sourceIndex,hash)
-                Triple(summary,sourceIndex,items)
+                val summary = OperitAiReviewClient.getSummary(
+                    bookUrl, chapterIndex, contract.hash, contract, aiAuthority.takeIf { it.isNotBlank() }
+                ) ?: return@withContext null
+                val sourceIndex = summary.sourceParagraphIndices[paragraphNum] ?: 0
+                val items = if (sourceIndex == 0) emptyList() else OperitAiReviewClient.getDetail(
+                    summary.authority, bookUrl, chapterIndex, sourceIndex, summary.contentHash
+                ) ?: return@withContext null
+                Triple(summary, sourceIndex, items)
             }
-            val items = result.third ?: return@launch // Transport failure must not erase usable content.
-            result.first?.let { aiAuthority = it.authority; aiContentHash = it.contentHash }
+            if (!isCurrentPage()) {
+                dismissAllowingStateLoss()
+                return@launch
+            }
+            if (result == null) {
+                companionRetry = aiDetailItems.isEmpty() && totalCount > nativeTotalCount
+                updateDetailStatus()
+                return@launch
+            }
+            companionRetry = false
+            val items = result.third
+            aiAuthority = result.first.authority
+            aiContentHash = result.first.contentHash
             aiParagraphIndex = result.second
-            aiDetailItems = items
-            totalCount = nativeTotalCount + (result.first?.counts?.get(paragraphNum) ?: items.size)
-            binding.toolBar.findViewWithTag<TextView>("review_count_tag")?.apply {
-                text = getString(R.string.review_total_count, totalCount)
-                visibility = if (totalCount > 0) View.VISIBLE else View.GONE
+            val count = nativeTotalCount + (result.first.counts[paragraphNum] ?: 0)
+            if (count != totalCount) {
+                totalCount = count
+                updateCountSubtitle()
             }
-            renderUiItems()
-            if (items.isNotEmpty() || detailItems.isNotEmpty()) binding.tvMsg.gone()
-            else { binding.tvMsg.text = getString(R.string.content_empty); binding.tvMsg.visible() }
+            if (aiDetailItems != items) {
+                aiDetailItems = items
+                renderUiItems()
+            }
+            updateDetailStatus()
         }
     }
 
@@ -503,7 +538,7 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
         if (!append) {
             binding.rotateLoading.visible()
             binding.tvMsg.gone()
-            adapter.setItems(emptyList())
+            if (aiDetailItems.isEmpty()) adapter.setItems(emptyList())
             currentPage = 1
             hasMore = true
             nextPageUrl = null
@@ -532,20 +567,20 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
                     chapterIndex = chapterIndex,
                     paragraphIndex = aiParagraphIndex,
                     contentHash = aiContentHash,
-                ).orEmpty()
+                )
             } else {
                 emptyList()
             }
-            fun aiOnlyResult() = aiItems.takeIf { it.isNotEmpty() }?.let {
+            fun aiOnlyResult() = if (aiItems == null || aiItems.isNotEmpty()) {
                 ReviewResult(
                     items = emptyList(),
-                    aiItems = it,
+                    aiItems = aiItems,
                     nextPageUrl = null,
                     hasNextPageRule = false,
                     hasReplyUrl = false,
                     source = null,
                 )
-            }
+            } else null
             try {
             if (sourceKey.isBlank()) return@async aiOnlyResult()
             val source = ReadBook.bookSource ?: return@async aiOnlyResult()
@@ -629,9 +664,20 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
                 source = source,
             )
             } catch (error: CancellationException) { throw error }
-            catch (error: Exception) { aiOnlyResult() ?: throw error }
+            catch (error: Exception) {
+                val fallback = aiOnlyResult() ?: throw error
+                fallback.copy(nativeError = error.localizedMessage ?: getString(R.string.review_native_retry))
+            }
         }.onSuccess(Main) { result ->
-            if (!append) aiDetailItems = result?.aiItems.orEmpty()
+            if (!isCurrentPage()) {
+                dismissAllowingStateLoss()
+                return@onSuccess
+            }
+            if (!append) {
+                result?.aiItems?.let { aiDetailItems = it }
+                nativeLoadError = result?.nativeError
+                companionRetry = result != null && result.aiItems == null && aiDetailItems.isEmpty()
+            }
             isLoading = false
             if (aiRefreshPending) { aiRefreshPending = false; scheduleAiRefresh() }
             if (!append) {
@@ -650,8 +696,7 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
             }
             if (items.isEmpty() && aiDetailItems.isEmpty() && !append) {
                 hasMore = false
-                binding.tvMsg.text = getString(R.string.content_empty)
-                binding.tvMsg.visible()
+                updateDetailStatus()
                 isLoading = false
                 return@onSuccess
             }
@@ -668,20 +713,21 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
             }
             currentPage = page
             renderUiItems()
+            updateDetailStatus()
             isLoading = false
         }.onError {
             isLoading = false
             if (aiRefreshPending) { aiRefreshPending = false; scheduleAiRefresh() }
             if (!append) {
                 binding.rotateLoading.gone()
-                binding.tvMsg.text = it.localizedMessage ?: getString(R.string.content_empty)
-                binding.tvMsg.visible()
+                nativeLoadError = it.localizedMessage ?: getString(R.string.review_native_retry)
+                updateDetailStatus()
             }
         }.start()
     }
 
     private fun loadReplies(parentKey: String) {
-        if (!hasReplyUrl || !replyLoadingParentKeys.add(parentKey)) return
+        if (dismissIfPageChanged() || !hasReplyUrl || !replyLoadingParentKeys.add(parentKey)) return
         val itemIndex = mainItemIndexByKey[parentKey]
         val reviewId = itemIndex?.let { detailItems.getOrNull(it)?.id }
             ?.takeIf { it.isNotBlank() }
@@ -691,7 +737,7 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
         }
         val page = (replyPageByParentKey[parentKey] ?: 0) + 1
         renderUiItems()
-        Coroutine.async(lifecycleScope, IO, start = CoroutineStart.LAZY) {
+        Coroutine.async(viewLifecycleOwner.lifecycleScope, IO, start = CoroutineStart.LAZY) {
             val source = ReadBook.bookSource ?: return@async null
             if (source.getKey() != sourceKey) return@async null
             val book = ReadBook.book ?: return@async null
@@ -758,6 +804,7 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
                 source = source,
             )
         }.onSuccess(Main) { result ->
+            if (dismissIfPageChanged()) return@onSuccess
             replyLoadingParentKeys.remove(parentKey)
             if (result == null) {
                 context?.toastOnUi(R.string.review_rule_missing)
@@ -878,7 +925,8 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
         val hasNextPageRule: Boolean,
         val hasReplyUrl: Boolean,
         val source: BaseSource?,
-        val aiItems: List<ReviewDetailItem> = emptyList(),
+        val aiItems: List<ReviewDetailItem>? = emptyList(),
+        val nativeError: String? = null,
     )
 
     private data class ReplyResult(
@@ -988,6 +1036,7 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
         const val ARG_BOOK_URL = "bookUrl"
         const val ARG_SOURCE_KEY = "sourceKey"
         const val ARG_RULE_HASH = "ruleHash"
+        const val ARG_PAGE_HASH = "pageHash"
         const val ARG_AI_AUTHORITY = "aiAuthority"
         const val ARG_AI_CONTENT_HASH = "aiContentHash"
         const val ARG_AI_PARAGRAPH_INDEX = "aiParagraphIndex"
@@ -1017,8 +1066,9 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
                 return
             }
             val tvContentLp = binding.tvContent.layoutParams as ViewGroup.MarginLayoutParams
-            val basePadding = 8.dpToPx()
-            val mainAvatarSize = 36.dpToPx()
+            val basePadding = 16.dpToPx()
+            val mainAvatarSize = 32.dpToPx()
+            binding.root.minimumHeight = if (item.itemType == TYPE_MORE) 48.dpToPx() else 0
             binding.root.isEnabled = !item.isLoading
             if (item.itemType == TYPE_MORE) {
                 binding.root.updatePaddingRelative(
@@ -1050,6 +1100,7 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
                 tvContentLp.topMargin = 0
                 binding.tvContent.layoutParams = tvContentLp
                 binding.llContentCard.background = null
+                binding.llContentCard.setPadding(0, 0, 0, 0)
                 return
             }
 
@@ -1058,14 +1109,20 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
             val startPadding = if (item.isReply) basePadding + replyIndent else basePadding
             binding.root.updatePaddingRelative(
                 start = startPadding,
-                top = basePadding,
+                top = if (item.isReply) 4.dpToPx() else 12.dpToPx(),
                 end = basePadding,
-                bottom = basePadding
+                bottom = if (item.isReply) 4.dpToPx() else 12.dpToPx()
             )
 
-            binding.llContentCard.background = null
+            if (item.isReply) {
+                binding.llContentCard.setBackgroundResource(R.drawable.bg_review_reply)
+            } else {
+                binding.llContentCard.background = null
+            }
+            val inset = if (item.isReply) 10.dpToPx() else 0
+            binding.llContentCard.setPadding(inset, inset, inset, inset)
 
-            val avatarSize = if (item.isReply) 28.dpToPx() else 36.dpToPx()
+            val avatarSize = if (item.isReply) 24.dpToPx() else mainAvatarSize
             binding.ivAvatar.updateLayoutParams<ViewGroup.LayoutParams> {
                 width = avatarSize
                 height = avatarSize
@@ -1124,16 +1181,12 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
             binding.tvTime.text = item.time.orEmpty()
             binding.tvTime.visibility = if (item.time.isNullOrBlank()) View.GONE else View.VISIBLE
             val likeCount = item.likeCount
-            val showLikeArea = !item.isReply || (likeCount != null && likeCount > 0)
+            val showLikeArea = likeCount != null && likeCount > 0
             if (showLikeArea) {
                 binding.ivLike.visible()
                 binding.llLikeArea.visible()
-                if (likeCount != null && likeCount > 0) {
-                    binding.tvLikeCount.text = likeCount.toString()
-                    binding.tvLikeCount.visible()
-                } else {
-                    binding.tvLikeCount.gone()
-                }
+                binding.tvLikeCount.text = likeCount.toString()
+                binding.tvLikeCount.visible()
             } else {
                 binding.ivLike.gone()
                 binding.tvLikeCount.gone()

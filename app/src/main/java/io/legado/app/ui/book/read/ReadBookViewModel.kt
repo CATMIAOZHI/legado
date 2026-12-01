@@ -29,6 +29,8 @@ import io.legado.app.model.ImageProvider
 import io.legado.app.model.ReadAloud
 import io.legado.app.model.ReadBook
 import io.legado.app.model.SourceCallBack
+import io.legado.app.model.localBook.txtCatalogAtOpen
+import io.legado.app.model.localBook.upgradeTxtCatalog
 import io.legado.app.model.localBook.LocalBook
 import io.legado.app.model.webBook.WebBook
 import io.legado.app.service.BaseReadAloudService
@@ -66,6 +68,7 @@ class ReadBookViewModel(application: Application) : BaseViewModel(application) {
     var searchContentQuery = ""
     var searchResultList: List<SearchResult>? = null
     var searchResultIndex: Int = 0
+    private var initCoroutine: Coroutine<*>? = null
     private var changeSourceCoroutine: Coroutine<*>? = null
 
     init {
@@ -85,30 +88,56 @@ class ReadBookViewModel(application: Application) : BaseViewModel(application) {
      * 初始化
      */
     fun initData(intent: Intent, success: (() -> Unit)? = null) {
-        execute {
+        initCoroutine?.cancel()
+        initCoroutine = execute {
             ReadBook.inBookshelf = intent.getBooleanExtra("inBookshelf", true)
             val hasHighlightTarget =
                 intent.hasExtra(TocActivityResult.EXTRA_HIGHLIGHT_LAYOUT_TITLE_LENGTH)
             ReadBook.chapterChanged =
                 intent.getBooleanExtra("chapterChanged", false) || hasHighlightTarget
             val bookUrl = intent.getStringExtra("bookUrl")
-            val book = when {
+            val requestedIndex = intent.getIntExtra("index", -1)
+            val requestedPos = intent.getIntExtra("chapterPos", -1)
+            val selected = when {
                 bookUrl.isNullOrEmpty() -> appDb.bookDao.lastReadBook
                 else -> appDb.bookDao.getBook(bookUrl)
             } ?: ReadBook.book
+            val (book, catalog) = txtCatalogAtOpen(selected, requestedIndex, requestedPos)
+            val fileAccessible = if (book != null && catalog != null) checkLocalBookFileExist(book) else null
+            val highlightTitle = intent.takeIf { hasHighlightTarget }
+                ?.getIntExtra(TocActivityResult.EXTRA_HIGHLIGHT_LAYOUT_TITLE_LENGTH, -1)?.takeIf { it >= 0 }
+            val highlightAnchorText = intent.takeIf { hasHighlightTarget }
+                ?.getStringExtra(TocActivityResult.EXTRA_HIGHLIGHT_ANCHOR_TEXT)
+            val upgrade = if (book != null && catalog != null && fileAccessible == true) {
+                try {
+                    upgradeTxtCatalog(book, catalog, requestedPos, highlightTitle, highlightAnchorText)
+                } catch (error: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    AppLog.put("TXT 目录自动升级失败，继续使用已有目录", error)
+                    null
+                }
+            } else null
+            currentCoroutineContext().ensureActive()
             when {
-                book != null -> initBook(book)
+                upgrade != null -> {
+                    if (upgrade.changed && ReadBook.book?.bookUrl == upgrade.book.bookUrl) {
+                        ReadBook.onChapterListUpdated(upgrade.book, loadContent = false)
+                    }
+                    initBook(upgrade.book, fileAccessible, catalogRetained = !upgrade.changed)
+                }
+                book != null -> initBook(book, fileAccessible, catalogRetained = catalog != null)
                 else -> {
                     ReadBook.upMsg(context.getString(R.string.no_book))
                     AppLog.put("未找到书籍\nbookUrl:$bookUrl")
                 }
             }
-            val index = intent.getIntExtra("index", -1)
-            val chapterPos = intent.getIntExtra("chapterPos", -1)
-            val highlightLayoutTitleLength = intent.takeIf { hasHighlightTarget }
-                ?.getIntExtra(TocActivityResult.EXTRA_HIGHLIGHT_LAYOUT_TITLE_LENGTH, -1)
-            val highlightAnchorText = intent.takeIf { hasHighlightTarget }
-                ?.getStringExtra(TocActivityResult.EXTRA_HIGHLIGHT_ANCHOR_TEXT)
+            val index = if (upgrade == null) requestedIndex else upgrade.jump?.first ?: -1
+            val chapterPos = if (upgrade == null) requestedPos else upgrade.jump?.second ?: -1
+            if (upgrade?.jump != null) {
+                intent.putExtra("index", index)
+                intent.putExtra("chapterPos", chapterPos)
+            }
+            val highlightLayoutTitleLength = if (hasHighlightTarget) upgrade?.jumpTitleLength ?: highlightTitle ?: -1 else null
             if (index >= 0 && chapterPos >= 0) { //从目录定位正文，有进度传递
                 if (hasHighlightTarget) {
                     intent.removeExtra(TocActivityResult.EXTRA_HIGHLIGHT_LAYOUT_TITLE_LENGTH)
@@ -126,11 +155,12 @@ class ReadBookViewModel(application: Application) : BaseViewModel(application) {
             ReadBook.upMsg(msg)
             AppLog.put(msg, it)
         }.onFinally {
+            currentCoroutineContext().ensureActive()
             ReadBook.saveRead()
         }
     }
 
-    private suspend fun initBook(book: Book) {
+    private suspend fun initBook(book: Book, fileAccessible: Boolean?, catalogRetained: Boolean) {
         val isSameBook = ReadBook.book?.bookUrl == book.bookUrl
         if (isSameBook) {
             ReadBook.upData(book)
@@ -141,10 +171,10 @@ class ReadBookViewModel(application: Application) : BaseViewModel(application) {
         if (!book.isLocal && book.tocUrl.isEmpty() && !loadBookInfo(book)) {
             return
         }
-        if (book.isLocal && !checkLocalBookFileExist(book)) {
+        if (book.isLocal && !(fileAccessible ?: checkLocalBookFileExist(book))) {
             return
         }
-        if ((ReadBook.chapterSize == 0 || book.isLocalModified()) && !loadChapterListAwait(book)) {
+        if ((ReadBook.chapterSize == 0 || !catalogRetained && book.isLocalModified()) && !loadChapterListAwait(book)) {
             return
         }
         ReadBook.upMsg(null)
@@ -177,11 +207,12 @@ class ReadBookViewModel(application: Application) : BaseViewModel(application) {
         }
     }
 
-    private fun checkLocalBookFileExist(book: Book): Boolean {
+    private suspend fun checkLocalBookFileExist(book: Book): Boolean {
         try {
             LocalBook.getBookInputStream(book).use {}
             return true
-        } catch (e: Throwable) {
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             ReadBook.upMsg("打开本地书籍出错: ${e.localizedMessage}")
             if (e is SecurityException || e is FileNotFoundException) {
                 permissionDenialLiveData.postValue(0)

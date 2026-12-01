@@ -1678,4 +1678,8 @@
     <string name="import_status_error">替换错误</string>
     <string name="live_update_notifications">实时更新通知</string>
     <string name="live_update_notifications_summary">在 Android 16 上将系统允许的进度通知提升为实时更新</string>
+    <string name="personal_releases">查看个人版发布</string>
+    <string name="review_companion_retry">暂时无法读取伴读段评，点此重试</string>
+    <string name="highlight_open_chapter">已打开对应章节，原标注文字未能准确定位</string>
+    <string name="review_native_retry">书源段评加载失败，点此重试</string>
 </resources>
